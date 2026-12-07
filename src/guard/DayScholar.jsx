@@ -140,7 +140,7 @@ export default function DayScholar() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredScholars.map(scholar => {
               const lastLog = logs.find(l => l.day_scholar_id === scholar.id);
-              const isInCampus = lastLog ? lastLog.direction === 'ENTRY' : false;
+              const isInCampus = (scholar.last_direction || lastLog?.direction) === 'ENTRY';
               const isProcessing = actionLoading === scholar.id;
               
               return (

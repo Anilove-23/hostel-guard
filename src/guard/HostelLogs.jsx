@@ -37,7 +37,7 @@ export default function HostelLogs() {
   }, [reloadLogs]);
 
   async function handleClearLogs() {
-    if (window.confirm("Clear synced hostel history? Unsynced records will remain on this device.")) {
+    if (window.confirm("Clear synced and rejected hostel history? Pending unsynced records will remain on this device.")) {
       await clearAllHostelActionLogs();
       await reloadLogs();
       setPage(1);

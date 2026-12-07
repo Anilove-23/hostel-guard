@@ -94,6 +94,11 @@ export default function GuardDashboard() {
     const outpassId = record.id || record.outpass_id;
     const isCurrentlyIn = record.std_status === "In" || !record.std_status;
     const targetAction = isCurrentlyIn ? "exit" : "enter";
+    if (targetAction === "exit" && record.hostel_std_status && record.hostel_std_status !== "Out") {
+      alert("Student has not exited the hostel gate yet (Hostel Gate exit required first).");
+      return;
+    }
+    const gateLocation = localStorage.getItem("guard_gate_location") || "Main Gate";
     const currentRemark =
       customRemark ||
       remarks[outpassId] ||
@@ -107,7 +112,7 @@ export default function GuardDashboard() {
         action: targetAction,
         timestamp: new Date().toISOString(),
         remark: currentRemark,
-        gate: "Main Gate",
+        gate: gateLocation,
         studentName: record.name,
         rollNo: record.roll_no,
         hostel: record.hostel,

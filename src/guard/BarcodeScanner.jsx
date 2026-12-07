@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import { apiFetch } from "../utils/api";
 import { flushThenPull } from "./sync/syncEngine";
+import { enqueueActionLog, updateLocalOutpassStatus, deleteOutpassFromCache } from "./db/queries";
 
 export default function BarcodeScanner() {
   const [scanResult, setScanResult] = useState(null);
@@ -63,6 +64,32 @@ export default function BarcodeScanner() {
       const data = response.data || response;
       setScanResult(data);
       playFeedbackSound("success");
+
+      // Record synced scan in Dexie history and update local outpass cache
+      try {
+        const mappedAction = data.action === "RETURN" ? "enter" : "exit";
+        if (data.outpass_id) {
+          await enqueueActionLog({
+            id: crypto.randomUUID(),
+            outpass_id: data.outpass_id,
+            action: mappedAction,
+            timestamp: data.departure_time || data.arrival_time || new Date().toISOString(),
+            remark: mappedAction === "enter" ? "Scanned at gate (RETURN)" : "Scanned at gate (EXIT)",
+            gate,
+            studentName: data.student_name,
+            rollNo: data.roll_no,
+            hostel: data.hostel,
+            room: data.room || "-",
+            outpassType: data.outpass_type || "Local",
+            sync_status: "SYNCED",
+          });
+          if (mappedAction === "enter") {
+            await deleteOutpassFromCache(data.outpass_id);
+          } else {
+            await updateLocalOutpassStatus(data.outpass_id, "Out");
+          }
+        }
+      } catch {}
 
       // Add to recent scans list
       setRecentScans((prev) => [

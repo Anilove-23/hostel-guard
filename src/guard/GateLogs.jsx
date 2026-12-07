@@ -51,7 +51,7 @@ export default function GateLogs() {
      │ Clear Logs                                                              │
      └─────────────────────────────────────────────────────────────────────────┘ */
   async function handleClearLogs() {
-    if (window.confirm("Clear synced movement history? Unsynced records will remain on this device.")) {
+    if (window.confirm("Clear synced and rejected movement history? Pending unsynced records will remain on this device.")) {
       await clearAllActionLogs();
       await reloadLogs();
       setPage(1);

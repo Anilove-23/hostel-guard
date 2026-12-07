@@ -178,7 +178,7 @@ export async function getAllActionLogs() {
  * Clear all local action logs (used by "Clear History" button).
  */
 export async function clearAllActionLogs() {
-  await guardDb.action_logs.where('sync_status').equals('SYNCED').delete();
+  await guardDb.action_logs.where('sync_status').anyOf('SYNCED', 'REJECTED').delete();
 }
 
 // ─── Hostel Outpasses ───────────────────────────────────────
@@ -281,5 +281,5 @@ export async function getAllHostelActionLogs() {
 }
 
 export async function clearAllHostelActionLogs() {
-  await guardDb.hostel_action_logs.where('sync_status').equals('SYNCED').delete();
+  await guardDb.hostel_action_logs.where('sync_status').anyOf('SYNCED', 'REJECTED').delete();
 }
