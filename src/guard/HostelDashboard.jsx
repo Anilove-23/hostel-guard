@@ -240,6 +240,10 @@ export default function HostelDashboard() {
 
   const totalItems = filtered.length;
   const totalPages = Math.ceil(totalItems / limit) || 1;
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
   const paginatedList = useMemo(() => {
     const startIndex = (page - 1) * limit;
     return filtered.slice(startIndex, startIndex + limit);

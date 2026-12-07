@@ -70,6 +70,10 @@ export default function HostelLogs() {
 
   const totalItems = filtered.length;
   const totalPages = Math.ceil(totalItems / limit) || 1;
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
   const paginated = useMemo(() => {
     return filtered.slice((page - 1) * limit, page * limit);
   }, [filtered, page, limit]);

@@ -168,7 +168,7 @@ export default function BarcodeScanner() {
         { facingMode: "environment" },
         config,
         (decodedText) => {
-          processScan(decodedText);
+          processScanRef.current?.(decodedText);
         },
         () => {}
       );
@@ -241,7 +241,7 @@ export default function BarcodeScanner() {
                 : "text-gray-600 hover:text-gray-900"
             }`}
           >
-            ? Auto Detect
+            Auto Detect
           </button>
           <button
             type="button"
@@ -252,7 +252,7 @@ export default function BarcodeScanner() {
                 : "text-gray-600 hover:text-gray-900"
             }`}
           >
-            ?? Force Exit
+            Force Exit
           </button>
           <button
             type="button"
@@ -263,7 +263,7 @@ export default function BarcodeScanner() {
                 : "text-gray-600 hover:text-gray-900"
             }`}
           >
-            ?? Force Return
+            Force Return
           </button>
         </div>
       </div>
@@ -355,7 +355,7 @@ export default function BarcodeScanner() {
                     onClick={() => setManualCode("")}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-2 py-1 rounded cursor-pointer"
                   >
-                    ?
+                    ✕
                   </button>
                 )}
               </div>
@@ -385,7 +385,7 @@ export default function BarcodeScanner() {
             <div className="p-6 rounded-3xl bg-red-50 border-2 border-red-200 text-red-900 shadow-md animate-in zoom-in-95 duration-200">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-red-600 text-white flex items-center justify-center font-bold text-2xl shrink-0 shadow-sm">
-                  ?
+                  !
                 </div>
                 <div className="flex-1">
                   <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-200 text-red-800 mb-1">

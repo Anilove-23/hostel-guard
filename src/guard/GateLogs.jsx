@@ -93,6 +93,10 @@ export default function GateLogs() {
   const totalItems = filteredLogs.length;
   const totalPages = Math.ceil(totalItems / limit) || 1;
 
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
   const paginatedLogs = useMemo(() => {
     const start = (page - 1) * limit;
     return filteredLogs.slice(start, start + limit);
