@@ -22,7 +22,6 @@ function isPast8PM(timestamp) {
 
 export default function GateLogs() {
   const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState("All");
@@ -32,7 +31,7 @@ export default function GateLogs() {
   const [page, setPage] = useState(1);
   const limit = 8;
 
-  const { isOnline, pendingCount } = useNetwork();
+  const { isOnline } = useNetwork();
 
   /* ┌─────────────────────────────────────────────────────────────────────────┐
      │ Load logs from Dexie                                                    │
@@ -40,7 +39,6 @@ export default function GateLogs() {
   const reloadLogs = useCallback(async () => {
     const rows = await getAllActionLogs();
     setLogs(rows);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -82,7 +80,9 @@ export default function GateLogs() {
         (log.outpassType || "Local").toLowerCase() === typeFilter.toLowerCase();
 
       const matchesDate =
-        !selectedDate || (log.timestamp && log.timestamp.startsWith(selectedDate));
+        !selectedDate ||
+        (log.timestamp &&
+          new Date(log.timestamp).toLocaleDateString("en-CA") === selectedDate);
 
       const matches8PM = !late8PMOnly || isPast8PM(log.timestamp);
 

@@ -1,13 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Smartphone, KeyRound, Lock, RefreshCw, AlertCircle } from 'lucide-react';
 import { deviceManager } from '../db/deviceManager';
-import { getDeviceFingerprint } from '../../utils/fingerprint';
 
 export default function DeviceGatekeeper({ children }) {
   const [deviceBound, setDeviceBound] = useState(() => deviceManager.isDeviceConfigured());
   const [serverStatus, setServerStatus] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
-  const [isVerifying, setIsVerifying] = useState(false);
 
   // Form State
   const [phone, setPhone] = useState('');
@@ -26,7 +24,6 @@ export default function DeviceGatekeeper({ children }) {
 
     const runVerification = () => {
       if (!deviceManager.isDeviceConfigured()) return;
-      setIsVerifying(true);
       deviceManager.verifyWithServer().then(res => {
         setServerStatus(res);
         if (res && res.isValid) {
@@ -43,8 +40,6 @@ export default function DeviceGatekeeper({ children }) {
       }).catch(err => {
         console.warn('Offline mode verification:', err.message);
         setDeviceBound(deviceManager.isDeviceConfigured());
-      }).finally(() => {
-        setIsVerifying(false);
       });
     };
 

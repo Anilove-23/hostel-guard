@@ -22,7 +22,6 @@ export default function HostelStudentVerifyModal({
 
   if (!isOpen || !record) return null;
 
-  const targetId = record.id || record.outpass_id;
   const isInsideHostel = record.hostel_std_status === "In" || !record.hostel_std_status;
   const isFirstYear = record.current_year === 1;
   const isAutoExited = record.hostel_std_status === "Out" && record._auto_exit_hostel;

@@ -111,7 +111,7 @@ async function resolveVisitorId() {
     const fpAgent = await loadFingerprint();
     const result = await fpAgent.get();
     return result.visitorId || 'std-visitor';
-  } catch (e) {
+  } catch {
     return 'std-visitor';
   }
 }

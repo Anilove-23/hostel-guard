@@ -22,7 +22,7 @@ export default function HostelLogs() {
   const [page, setPage] = useState(1);
   const limit = 10;
 
-  const { isOnline, pendingCount } = useNetwork();
+  useNetwork();
 
   const reloadLogs = useCallback(async () => {
     const rows = await getAllHostelActionLogs();
@@ -52,7 +52,7 @@ export default function HostelLogs() {
     if (selectedDate) {
       list = list.filter((l) => {
         if (!l.timestamp) return false;
-        return new Date(l.timestamp).toISOString().slice(0, 10) === selectedDate;
+        return new Date(l.timestamp).toLocaleDateString("en-CA") === selectedDate;
       });
     }
     if (search.trim()) {

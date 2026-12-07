@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import { apiFetch } from "../utils/api";
+import { flushThenPull } from "./sync/syncEngine";
 
 export default function BarcodeScanner() {
   const [scanResult, setScanResult] = useState(null);
@@ -17,6 +18,7 @@ export default function BarcodeScanner() {
   const lastScannedCodeRef = useRef("");
   const lastScannedTimeRef = useRef(0);
   const manualInputRef = useRef(null);
+  const processScanRef = useRef(null);
 
   // Audio feedback disabled
   const playFeedbackSound = (_type = "success") => {
@@ -31,7 +33,7 @@ export default function BarcodeScanner() {
         const parsed = JSON.parse(targetKey);
         targetKey = parsed.outpassId || parsed.id || parsed.rollNo || parsed.roll_no || targetKey;
       }
-    } catch (_) {}
+    } catch {}
     const cleanId = String(targetKey).replace(/^OP-/i, "").trim();
     if (!cleanId || isProcessing) return;
 
@@ -69,6 +71,7 @@ export default function BarcodeScanner() {
       ]);
 
       setManualCode("");
+      flushThenPull().catch(() => {});
     } catch (err) {
       console.error("Scan processing error:", err);
       const message = err.message || "Failed to process outpass barcode";
@@ -82,6 +85,8 @@ export default function BarcodeScanner() {
       }
     }
   };
+
+  processScanRef.current = processScan;
 
   // Hardware scanner listener: capture rapid barcode keystrokes
   useEffect(() => {
@@ -106,7 +111,7 @@ export default function BarcodeScanner() {
       if (e.key === "Enter") {
         if (buffer.length >= 8) {
           e.preventDefault();
-          processScan(buffer);
+          processScanRef.current?.(buffer);
           buffer = "";
         }
       } else if (e.key.length === 1) {
@@ -116,7 +121,7 @@ export default function BarcodeScanner() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [actionMode, isProcessing]);
+  }, []);
 
   // Start Camera QR Scanner
   const startCamera = async () => {

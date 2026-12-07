@@ -153,7 +153,7 @@ export default function HostelDashboard() {
         const parsed = JSON.parse(targetKey);
         targetKey = parsed.outpassId || parsed.id || parsed.rollNo || parsed.roll_no || targetKey;
       }
-    } catch (_) {}
+    } catch {}
 
     const cleanId = targetKey.replace(/^OP-/i, "");
 

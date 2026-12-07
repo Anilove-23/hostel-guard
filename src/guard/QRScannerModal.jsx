@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 
 export default function QRScannerModal({ isOpen, onClose, onScanSuccess }) {
@@ -8,9 +8,13 @@ export default function QRScannerModal({ isOpen, onClose, onScanSuccess }) {
   const [cameras, setCameras] = useState([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
   const html5QrCodeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const onScanSuccessRef = useRef(onScanSuccess);
+  onCloseRef.current = onClose;
+  onScanSuccessRef.current = onScanSuccess;
   const scannerContainerId = "qr-reader-container";
 
-  const stopScanner = async () => {
+  const stopScanner = useCallback(async () => {
     const scanner = html5QrCodeRef.current;
     html5QrCodeRef.current = null;
     setIsScanning(false);
@@ -21,16 +25,57 @@ export default function QRScannerModal({ isOpen, onClose, onScanSuccess }) {
           await scanner.stop();
         }
         scanner.clear();
-      } catch (err) {
+      } catch {
         // Ignore stop errors on unmount
       }
     }
-  };
+  }, []);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     stopScanner().catch(() => {});
-    onClose();
-  };
+    onCloseRef.current();
+  }, [stopScanner]);
+
+  const handleDecodedText = useCallback(async (text) => {
+    if (!text) return;
+    try {
+      // Beep sound removed as requested
+      await stopScanner();
+      onScanSuccessRef.current(text);
+    } catch (err) {
+      setErrorMsg("Error processing scanned data: " + err.message);
+    }
+  }, [stopScanner]);
+
+  const startScanner = useCallback(async (cameraId) => {
+    try {
+      if (html5QrCodeRef.current) {
+        await stopScanner();
+      }
+
+      const html5QrCode = new Html5Qrcode(scannerContainerId);
+      html5QrCodeRef.current = html5QrCode;
+
+      await html5QrCode.start(
+        cameraId,
+        {
+          fps: 15,
+          qrbox: { width: 250, height: 250 },
+          aspectRatio: 1.0,
+        },
+        (decodedText) => {
+          handleDecodedText(decodedText);
+        },
+        () => {}
+      );
+      setIsScanning(true);
+      setErrorMsg("");
+    } catch (err) {
+      console.warn("Camera start failed:", err);
+      setIsScanning(false);
+      setErrorMsg("Failed to start camera. Please ensure permissions are granted.");
+    }
+  }, [handleDecodedText, stopScanner]);
 
   // Close on Escape key press
   useEffect(() => {
@@ -44,7 +89,7 @@ export default function QRScannerModal({ isOpen, onClose, onScanSuccess }) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, handleClose]);
 
   // Initialize and list cameras when modal opens
   useEffect(() => {
@@ -87,48 +132,7 @@ export default function QRScannerModal({ isOpen, onClose, onScanSuccess }) {
       isMounted = false;
       stopScanner().catch(() => {});
     };
-  }, [isOpen]);
-
-  const startScanner = async (cameraId) => {
-    try {
-      if (html5QrCodeRef.current) {
-        await stopScanner();
-      }
-
-      const html5QrCode = new Html5Qrcode(scannerContainerId);
-      html5QrCodeRef.current = html5QrCode;
-
-      await html5QrCode.start(
-        cameraId,
-        {
-          fps: 15,
-          qrbox: { width: 250, height: 250 },
-          aspectRatio: 1.0,
-        },
-        (decodedText) => {
-          handleDecodedText(decodedText);
-        },
-        () => {}
-      );
-      setIsScanning(true);
-      setErrorMsg("");
-    } catch (err) {
-      console.warn("Camera start failed:", err);
-      setIsScanning(false);
-      setErrorMsg("Failed to start camera. Please ensure permissions are granted.");
-    }
-  };
-
-  const handleDecodedText = async (text) => {
-    if (!text) return;
-    try {
-      // Beep sound removed as requested
-      await stopScanner();
-      onScanSuccess(text);
-    } catch (err) {
-      setErrorMsg("Error processing scanned data: " + err.message);
-    }
-  };
+  }, [isOpen, startScanner, stopScanner]);
 
   const handleManualSubmit = (e) => {
     e.preventDefault();

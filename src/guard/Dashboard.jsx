@@ -160,7 +160,7 @@ export default function GuardDashboard() {
         const parsed = JSON.parse(targetKey);
         targetKey = parsed.outpassId || parsed.id || parsed.rollNo || parsed.roll_no || targetKey;
       }
-    } catch (e) {
+    } catch {
       // Continue with raw string
     }
 
@@ -259,7 +259,7 @@ export default function GuardDashboard() {
     );
   };
 
-  const toggleExpand = (id, e) => {
+  const _toggleExpand = (id, e) => {
     e.stopPropagation();
     setExpandedId((prev) => (prev === id ? null : id));
   };
