@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
-const isHostelGate = () =>
-  (localStorage.getItem("guard_type") || "MAIN_GATE") === "HOSTEL_GATE";
+// [HOSTEL GUARD DISABLED]
+// const isHostelGate = () =>
+//   (localStorage.getItem("guard_type") || "MAIN_GATE") === "HOSTEL_GATE";
+const isHostelGate = () => false;
 
 export default function GuardLayout() {
   const hostelGate = isHostelGate();
@@ -53,21 +55,23 @@ export default function GuardLayout() {
           </button>
         </div>
 
-        {/* NAVIGATION LINKS — adapts to guard type */}
+        {/* NAVIGATION LINKS — Main Gate active while Hostel Gate is disabled */}
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+          {/* [HOSTEL GUARD DISABLED]
           {hostelGate ? (
             <>
               <NavItem to="/hostel-dashboard" label="🏠 Hostel Terminal" onNavigate={() => setSidebarOpen(false)} />
               <NavItem to="/hostel-logs" label="📋 Hostel Logs" onNavigate={() => setSidebarOpen(false)} />
             </>
           ) : (
+          */}
             <>
               <NavItem to="/scan" label="📷 Scan Barcode / QR" onNavigate={() => setSidebarOpen(false)} />
               <NavItem to="/dashboard" label="🚪 Gate Terminal" onNavigate={() => setSidebarOpen(false)} />
               <NavItem to="/logs" label="📋 Movement Logs" onNavigate={() => setSidebarOpen(false)} />
               <NavItem to="/dayscholar" label="🎓 Day Scholar" onNavigate={() => setSidebarOpen(false)} />
             </>
-          )}
+          {/* [HOSTEL GUARD DISABLED] )} */}
         </nav>
 
         {/* FOOTER */}

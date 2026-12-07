@@ -4,25 +4,28 @@ import Dashboard from './guard/Dashboard';
 import BarcodeScanner from './guard/BarcodeScanner';
 import GateLogs from './guard/GateLogs';
 import DayScholar from './guard/DayScholar';
-import HostelDashboard from './guard/HostelDashboard';
-import HostelLogs from './guard/HostelLogs';
+// [HOSTEL GUARD DISABLED] import HostelDashboard from './guard/HostelDashboard';
+// [HOSTEL GUARD DISABLED] import HostelLogs from './guard/HostelLogs';
 import DeviceGatekeeper from './guard/verification/DeviceGatekeeper';
 import './App.css';
 
-/** Redirect root '/' to the correct default page based on guard type */
+/** Redirect root '/' to Main Gate dashboard while Hostel Gate is disabled */
 function RootRedirect() {
-  const guardType = localStorage.getItem('guard_type') || 'MAIN_GATE';
-  return <Navigate to={guardType === 'HOSTEL_GATE' ? '/hostel-dashboard' : '/dashboard'} replace />;
+  // [HOSTEL GUARD DISABLED] const guardType = localStorage.getItem('guard_type') || 'MAIN_GATE';
+  // [HOSTEL GUARD DISABLED] return <Navigate to={guardType === 'HOSTEL_GATE' ? '/hostel-dashboard' : '/dashboard'} replace />;
+  return <Navigate to='/dashboard' replace />;
 }
 
 function MainGateRoute({ element }: { element: React.ReactElement }) {
-  const guardType = localStorage.getItem('guard_type') || 'MAIN_GATE';
-  if (guardType === 'HOSTEL_GATE') {
-    return <Navigate to="/hostel-dashboard" replace />;
-  }
+  // [HOSTEL GUARD DISABLED]
+  // const guardType = localStorage.getItem('guard_type') || 'MAIN_GATE';
+  // if (guardType === 'HOSTEL_GATE') {
+  //   return <Navigate to="/hostel-dashboard" replace />;
+  // }
   return element;
 }
 
+/* [HOSTEL GUARD DISABLED]
 function HostelGateRoute({ element }: { element: React.ReactElement }) {
   const guardType = localStorage.getItem('guard_type') || 'MAIN_GATE';
   if (guardType !== 'HOSTEL_GATE') {
@@ -30,6 +33,7 @@ function HostelGateRoute({ element }: { element: React.ReactElement }) {
   }
   return element;
 }
+*/
 
 function App() {
   return (
@@ -46,9 +50,10 @@ function App() {
             <Route path='logs' element={<MainGateRoute element={<GateLogs />} />} />
             <Route path='dayscholar' element={<MainGateRoute element={<DayScholar />} />} />
 
-            {/* Hostel Gate routes */}
+            {/* [HOSTEL GUARD DISABLED] Hostel Gate routes
             <Route path='hostel-dashboard' element={<HostelGateRoute element={<HostelDashboard />} />} />
             <Route path='hostel-logs' element={<HostelGateRoute element={<HostelLogs />} />} />
+            */}
           </Route>
           <Route path='*' element={<Navigate to='/' replace />} />
         </Routes>
