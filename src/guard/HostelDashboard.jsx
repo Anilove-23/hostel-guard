@@ -10,7 +10,7 @@ import {
 import {
   initHostelSyncEngine,
   destroyHostelSyncEngine,
-  flushHostelQueue,
+  hostelFlushThenPull,
 } from "./sync/hostelSyncEngine.js";
 import { useNetwork } from "./sync/useNetwork.js";
 import QRScannerModal from "./QRScannerModal.jsx";
@@ -77,7 +77,7 @@ export default function HostelDashboard() {
       setIsForceSyncing(true);
       localStorage.removeItem("hostel_guard_last_sync_at");
       await replaceHostelOutpassCache([]);
-      await flushHostelQueue();
+      await hostelFlushThenPull();
       await reloadFromDb();
     } finally {
       setIsForceSyncing(false);
@@ -134,7 +134,7 @@ export default function HostelDashboard() {
       setSelectedIds((prev) => prev.filter((i) => i !== outpassId));
       setVerifiedRecord(null);
 
-      if (isOnline) flushHostelQueue();
+      if (isOnline) hostelFlushThenPull();
     } catch (err) {
       console.error(err);
       alert(err.message || `Failed to record ${targetAction}`);
