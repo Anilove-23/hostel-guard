@@ -71,15 +71,9 @@ export async function updateLocalOutpassStatus(outpassId, newStatus) {
 export async function findOutpassByIdOrRoll(idOrRoll) {
   if (!idOrRoll) return null;
   const clean = String(idOrRoll).trim();
-  const all = await guardDb.outpasses.toArray();
-  return (
-    all.find(
-      (o) =>
-        String(o.id) === clean ||
-        String(o.outpass_id) === clean ||
-        String(o.roll_no).toLowerCase() === clean.toLowerCase()
-    ) || null
-  );
+  const byId = await guardDb.outpasses.get(clean);
+  if (byId) return byId;
+  return (await guardDb.outpasses.where('roll_no').equalsIgnoreCase(clean).first()) || null;
 }
 
 /**
@@ -119,10 +113,17 @@ export async function enqueueActionLog(log) {
  * @returns {Object[]}
  */
 export async function getPendingLogs() {
-  return guardDb.action_logs
+  const logs = await guardDb.action_logs
     .where('sync_status')
-    .anyOf('PENDING', 'FAILED')
+    .anyOf('PENDING', 'FAILED', 'SYNCING')
     .toArray();
+  const expired = Date.now() - 2 * 60 * 1000;
+  return logs.filter(log => log.sync_status !== 'SYNCING' ||
+    !log.sync_started_at || new Date(log.sync_started_at).getTime() < expired);
+}
+
+export async function getUnresolvedLogCount() {
+  return guardDb.action_logs.where('sync_status').anyOf('PENDING', 'FAILED', 'SYNCING').count();
 }
 
 /**
@@ -141,8 +142,14 @@ export async function markLogsSynced(ids) {
  * Mark a log as FAILED so it won't get stuck in SYNCING.
  * @param {string} id
  */
-export async function markLogFailed(id) {
-  await guardDb.action_logs.update(id, { sync_status: 'FAILED' });
+export async function markLogFailed(id, reason = null) {
+  await guardDb.action_logs.where('id').equals(id).and(log => log.sync_status !== 'SYNCED' && log.sync_status !== 'REJECTED')
+    .modify({ sync_status: 'FAILED', sync_error: reason });
+}
+
+export async function markLogRejected(id, reason = null) {
+  await guardDb.action_logs.where('id').equals(id).and(log => log.sync_status !== 'SYNCED')
+    .modify({ sync_status: 'REJECTED', sync_error: reason || 'SERVER_REJECTED' });
 }
 
 /**
@@ -152,7 +159,7 @@ export async function markLogFailed(id) {
 export async function markLogsSyncing(ids) {
   await guardDb.transaction('rw', guardDb.action_logs, async () => {
     for (const id of ids) {
-      await guardDb.action_logs.update(id, { sync_status: 'SYNCING' });
+      await guardDb.action_logs.update(id, { sync_status: 'SYNCING', sync_started_at: new Date().toISOString() });
     }
   });
 }
@@ -171,7 +178,7 @@ export async function getAllActionLogs() {
  * Clear all local action logs (used by "Clear History" button).
  */
 export async function clearAllActionLogs() {
-  await guardDb.action_logs.clear();
+  await guardDb.action_logs.where('sync_status').equals('SYNCED').delete();
 }
 
 // ─── Hostel Outpasses ───────────────────────────────────────
@@ -217,15 +224,9 @@ export async function deleteHostelOutpassFromCache(outpassId) {
 export async function findHostelOutpassByIdOrRoll(idOrRoll) {
   if (!idOrRoll) return null;
   const clean = String(idOrRoll).trim();
-  const all = await guardDb.hostel_outpasses.toArray();
-  return (
-    all.find(
-      (o) =>
-        String(o.id) === clean ||
-        String(o.outpass_id) === clean ||
-        String(o.roll_no).toLowerCase() === clean.toLowerCase()
-    ) || null
-  );
+  const byId = await guardDb.hostel_outpasses.get(clean);
+  if (byId) return byId;
+  return (await guardDb.hostel_outpasses.where('roll_no').equalsIgnoreCase(clean).first()) || null;
 }
 
 // ─── Hostel Action Logs (Offline Queue) ─────────────────────
@@ -235,10 +236,17 @@ export async function enqueueHostelActionLog(log) {
 }
 
 export async function getPendingHostelLogs() {
-  return guardDb.hostel_action_logs
+  const logs = await guardDb.hostel_action_logs
     .where('sync_status')
-    .anyOf('PENDING', 'FAILED')
+    .anyOf('PENDING', 'FAILED', 'SYNCING')
     .toArray();
+  const expired = Date.now() - 2 * 60 * 1000;
+  return logs.filter(log => log.sync_status !== 'SYNCING' ||
+    !log.sync_started_at || new Date(log.sync_started_at).getTime() < expired);
+}
+
+export async function getUnresolvedHostelLogCount() {
+  return guardDb.hostel_action_logs.where('sync_status').anyOf('PENDING', 'FAILED', 'SYNCING').count();
 }
 
 export async function markHostelLogsSynced(ids) {
@@ -249,14 +257,20 @@ export async function markHostelLogsSynced(ids) {
   });
 }
 
-export async function markHostelLogFailed(id) {
-  await guardDb.hostel_action_logs.update(id, { sync_status: 'FAILED' });
+export async function markHostelLogFailed(id, reason = null) {
+  await guardDb.hostel_action_logs.where('id').equals(id).and(log => log.sync_status !== 'SYNCED' && log.sync_status !== 'REJECTED')
+    .modify({ sync_status: 'FAILED', sync_error: reason });
+}
+
+export async function markHostelLogRejected(id, reason = null) {
+  await guardDb.hostel_action_logs.where('id').equals(id).and(log => log.sync_status !== 'SYNCED')
+    .modify({ sync_status: 'REJECTED', sync_error: reason || 'SERVER_REJECTED' });
 }
 
 export async function markHostelLogsSyncing(ids) {
   await guardDb.transaction('rw', guardDb.hostel_action_logs, async () => {
     for (const id of ids) {
-      await guardDb.hostel_action_logs.update(id, { sync_status: 'SYNCING' });
+      await guardDb.hostel_action_logs.update(id, { sync_status: 'SYNCING', sync_started_at: new Date().toISOString() });
     }
   });
 }
@@ -267,5 +281,5 @@ export async function getAllHostelActionLogs() {
 }
 
 export async function clearAllHostelActionLogs() {
-  await guardDb.hostel_action_logs.clear();
+  await guardDb.hostel_action_logs.where('sync_status').equals('SYNCED').delete();
 }

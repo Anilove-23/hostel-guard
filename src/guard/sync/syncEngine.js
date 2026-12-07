@@ -16,9 +16,11 @@ import {
   replaceOutpassCache,
   upsertOutpassCache,
   getPendingLogs,
+  getUnresolvedLogCount,
   markLogsSyncing,
   markLogsSynced,
   markLogFailed,
+  markLogRejected,
 } from '../db/queries.js';
 
 // ─── Config ────────────────────────────────────────────────
@@ -40,21 +42,22 @@ export async function pullOutpasses() {
   if (!navigator.onLine) return;
   try {
     const lastSync = localStorage.getItem(LAST_SYNC_KEY);
-    const url = lastSync
-      ? `/api/guard/monitor?updated_since=${encodeURIComponent(lastSync)}`
+    const url = lastSync && /^\d+$/.test(lastSync)
+      ? `/api/guard/monitor?cursor=${encodeURIComponent(lastSync)}`
       : '/api/guard/monitor';
 
     const result = await apiFetch(url);
 
-    const isDelta = Boolean(result?.data?.delta || result?.delta);
-    const serverTime = result?.data?.server_time || result?.server_time || new Date().toISOString();
+    const payload = result?.data || result;
+    const isDelta = Boolean(payload?.delta);
+    const syncCursor = payload?.sync_cursor;
 
     const rawList = Array.isArray(result)
       ? result
-      : Array.isArray(result?.data)
-      ? result.data
-      : Array.isArray(result?.data?.outpasses)
-      ? result.data.outpasses
+      : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.outpasses)
+      ? payload.outpasses
       : Array.isArray(result?.outpasses)
       ? result.outpasses
       : [];
@@ -64,10 +67,27 @@ export async function pullOutpasses() {
     } else {
       const activeAndApproved = rawList.filter((o) => o.outp_status === 'Approved' && (o.is_active === true || o.is_active === 'true' || o.is_active === 1));
       await replaceOutpassCache(activeAndApproved);
+      let nextPage = payload?.next_page;
+      let hasMore = payload?.has_more;
+      while (hasMore) {
+        if (!nextPage) throw new Error('Incomplete outpass snapshot');
+        const pageResult = await apiFetch(`/api/guard/monitor?page_after=${encodeURIComponent(nextPage)}&snapshot_cursor=${encodeURIComponent(syncCursor)}`);
+        const pagePayload = pageResult?.data || pageResult;
+        const pageRows = pagePayload?.data;
+        if (!Array.isArray(pageRows) || pageRows.length === 0) throw new Error('Incomplete outpass snapshot');
+        await upsertOutpassCache(pageRows);
+        if (pagePayload.has_more && (!pagePayload.next_page || pagePayload.next_page <= nextPage)) throw new Error('Outpass snapshot cursor did not advance');
+        nextPage = pagePayload.next_page;
+        hasMore = pagePayload.has_more;
+      }
     }
 
-    localStorage.setItem(LAST_SYNC_KEY, serverTime);
+    if (!/^\d+$/.test(String(syncCursor))) throw new Error('Server sync cursor missing');
+    localStorage.setItem(LAST_SYNC_KEY, String(syncCursor));
     _onOutpassesUpdated?.();
+    if (isDelta && payload?.has_more && String(syncCursor) !== lastSync) {
+      await pullOutpasses();
+    }
   } catch (err) {
     console.warn('[SyncEngine] pullOutpasses failed:', err.message);
   }
@@ -113,8 +133,12 @@ export async function flushOfflineQueue() {
 
       // Server returns an ApiResponse object: { data: { synced_ids: [...] } }
       const responseData = response?.data || response;
-      const syncedIds = responseData?.synced_ids || chunkIds;
-      const failedIds = responseData?.failed_ids || [];
+      if (!Array.isArray(responseData?.synced_ids) || !Array.isArray(responseData?.failed_ids)) {
+        throw new Error('Invalid sync response');
+      }
+      const syncedIds = responseData.synced_ids.filter(id => chunkIds.includes(id));
+      const failedIds = responseData.failed_ids.filter(id => chunkIds.includes(id));
+      const conflictReasons = new Map((responseData.conflicts || []).map(conflict => [conflict.id, conflict.reason]));
 
       if (syncedIds.length > 0) {
         await markLogsSynced(syncedIds);
@@ -123,9 +147,12 @@ export async function flushOfflineQueue() {
 
       if (failedIds.length > 0) {
         for (const id of failedIds) {
-          await markLogFailed(id);
+          await markLogRejected(id, conflictReasons.get(id) || 'SERVER_REJECTED');
         }
         console.warn(`[SyncEngine] Server rejected ${failedIds.length} log(s) in chunk.`);
+      }
+      for (const id of chunkIds.filter(id => !syncedIds.includes(id) && !failedIds.includes(id))) {
+        await markLogFailed(id, 'MISSING_SERVER_ACK');
       }
     }
   } catch (err) {
@@ -155,16 +182,16 @@ export async function flushOfflineQueue() {
  *
  * Only pull once the queue is fully empty and the server reflects local reality.
  */
-export async function flushThenPull() {
+async function flushThenPullUnlocked() {
   await flushOfflineQueue();
 
   // After attempting to flush, check if any logs still remain.
   // If yes → flush failed (server was unreachable). The server state is stale.
   // Do NOT pull: just refresh React from whatever Dexie already has.
-  const remaining = await getPendingLogs();
-  if (remaining.length > 0) {
+  const remaining = await getUnresolvedLogCount();
+  if (remaining > 0) {
     console.warn(
-      `[SyncEngine] ${remaining.length} log(s) still unsynced — skipping pull to preserve local state.`
+      `[SyncEngine] ${remaining} log(s) still unsynced — skipping pull to preserve local state.`
     );
     _onOutpassesUpdated?.(); // re-render from local Dexie (which IS correct)
     return;
@@ -172,6 +199,13 @@ export async function flushThenPull() {
 
   // Queue is empty → server is up to date → safe to pull fresh state.
   await pullOutpasses();
+}
+
+export async function flushThenPull() {
+  if (navigator.locks?.request) {
+    return navigator.locks.request('main-gate-sync', flushThenPullUnlocked);
+  }
+  return flushThenPullUnlocked();
 }
 
 /**

@@ -6,7 +6,7 @@ import {
   enqueueActionLog,
   findOutpassByIdOrRoll,
 } from "./db/queries.js";
-import { initSyncEngine, destroySyncEngine, flushOfflineQueue } from "./sync/syncEngine.js";
+import { initSyncEngine, destroySyncEngine, flushThenPull } from "./sync/syncEngine.js";
 import { useNetwork } from "./sync/useNetwork.js";
 import QRScannerModal from "./QRScannerModal.jsx";
 import StudentVerifyModal from "./StudentVerifyModal.jsx";
@@ -138,7 +138,7 @@ export default function GuardDashboard() {
       setSelectedIds((prev) => prev.filter((i) => i !== outpassId));
       setVerifiedRecord(null);
 
-      if (isOnline) flushOfflineQueue();
+      if (isOnline) flushThenPull();
     } catch (err) {
       console.error(err);
       alert(err.message || `Failed to record ${targetAction}`);

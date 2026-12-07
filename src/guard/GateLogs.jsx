@@ -53,9 +53,9 @@ export default function GateLogs() {
      │ Clear Logs                                                              │
      └─────────────────────────────────────────────────────────────────────────┘ */
   async function handleClearLogs() {
-    if (window.confirm("Are you sure you want to clear all movement logs?")) {
+    if (window.confirm("Clear synced movement history? Unsynced records will remain on this device.")) {
       await clearAllActionLogs();
-      setLogs([]);
+      await reloadLogs();
       setPage(1);
     }
   }
@@ -240,7 +240,7 @@ export default function GateLogs() {
 
             <span className="text-xs font-bold uppercase tracking-wider text-gray-500 mx-1">Type:</span>
             <div className="flex items-center bg-gray-100 rounded-lg p-1 shadow-inner border border-gray-200">
-              {["All", "Local", "Outstation"].map((t) => (
+              {["All", "Local", "Home", "Outstation"].map((t) => (
                 <button
                   key={t}
                   onClick={() => handleFilterChange(setTypeFilter, t)}
@@ -291,7 +291,8 @@ export default function GateLogs() {
                   const isOutstation = (log.outpassType || "").toLowerCase() === "outstation";
                   const isLatePast8PM = isPast8PM(log.timestamp);
                   const isPending = log.sync_status === "PENDING" || log.sync_status === "SYNCING";
-                  const isFailed = log.sync_status === "FAILED";
+                  const isFailed = log.sync_status === "FAILED" || log.sync_status === "REJECTED";
+                  const isRejected = log.sync_status === "REJECTED";
 
                   return (
                     <tr
@@ -324,7 +325,7 @@ export default function GateLogs() {
                               : "bg-teal-50 text-teal-600 border-teal-200"
                           }`}
                         >
-                          {isOutstation ? "Outstation" : "Local"}
+                          {log.outpassType || (isOutstation ? "Outstation" : "Local")}
                         </span>
                       </td>
                       <td className="p-4">
@@ -338,6 +339,7 @@ export default function GateLogs() {
                       </td>
                       <td className="p-4">
                         <span
+                          title={isFailed ? log.sync_error || 'Sync failed' : undefined}
                           className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                             isPending
                               ? "bg-orange-50 text-orange-600 border-orange-200"
@@ -346,8 +348,9 @@ export default function GateLogs() {
                               : "bg-emerald-50 text-emerald-600 border-emerald-200"
                           }`}
                         >
-                           {isPending ? "Pending" : isFailed ? "Failed" : "Synced"}
+                           {isPending ? "Pending" : isRejected ? "Rejected" : isFailed ? "Failed" : "Synced"}
                         </span>
+                        {isFailed && log.sync_error && <p className="text-[10px] text-red-700 mt-1">{log.sync_error}</p>}
                       </td>
                       <td className="p-4 text-xs text-gray-500 italic max-w-xs truncate">
                         "{log.remark || "No remark"}"

@@ -37,9 +37,9 @@ export default function HostelLogs() {
   }, [reloadLogs]);
 
   async function handleClearLogs() {
-    if (window.confirm("Clear all hostel movement logs from this device?")) {
+    if (window.confirm("Clear synced hostel history? Unsynced records will remain on this device.")) {
       await clearAllHostelActionLogs();
-      setLogs([]);
+      await reloadLogs();
       setPage(1);
     }
   }
@@ -76,7 +76,7 @@ export default function HostelLogs() {
 
   const syncedCount = logs.filter((l) => l.sync_status === "SYNCED").length;
   const pendingLocalCount = logs.filter((l) => l.sync_status === "PENDING" || l.sync_status === "SYNCING").length;
-  const failedCount = logs.filter((l) => l.sync_status === "FAILED").length;
+  const failedCount = logs.filter((l) => l.sync_status === "FAILED" || l.sync_status === "REJECTED").length;
 
   return (
     <div className="font-sans space-y-6 pb-24 text-gray-800 bg-gray-50 min-h-screen px-4 py-8">
@@ -182,7 +182,7 @@ export default function HostelLogs() {
                     const syncColor =
                       log.sync_status === "SYNCED"
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : log.sync_status === "FAILED"
+                        : log.sync_status === "FAILED" || log.sync_status === "REJECTED"
                         ? "bg-red-50 text-red-700 border-red-200"
                         : "bg-orange-50 text-orange-700 border-orange-200";
 
@@ -217,6 +217,7 @@ export default function HostelLogs() {
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase ${syncColor}`}>
                             {log.sync_status || "PENDING"}
                           </span>
+                          {(log.sync_status === "FAILED" || log.sync_status === "REJECTED") && log.sync_error && <p className="text-[10px] text-red-700 mt-1">{log.sync_error}</p>}
                         </td>
                       </tr>
                     );

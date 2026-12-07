@@ -7,14 +7,15 @@ const STORAGE_KEYS = {
   DEVICE_NAME: 'guard_device_name',
   GATE: 'guard_gate_location',
   PHONE: 'guard_phone',
-  FINGERPRINT_HASH: 'guard_fingerprint_hash',
   STATUS: 'guard_device_status',
   GUARD_TYPE: 'guard_type',          // 'MAIN_GATE' | 'HOSTEL_GATE'
   HOSTEL_NAME: 'guard_hostel_name',  // e.g. 'Kailash Boys Hostel'
   HOSTEL_ID: 'guard_hostel_id'
 };
 
-const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+const isRenderHost = typeof window !== 'undefined' && window.location.hostname.includes('onrender.com');
+const DEFAULT_URL = isRenderHost ? 'https://hostel-backend-cveq.onrender.com' : 'http://localhost:4000';
+const BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_URL).replace(/\/$/, '');
 
 export const deviceManager = {
   /**
@@ -37,7 +38,6 @@ export const deviceManager = {
       deviceName: localStorage.getItem(STORAGE_KEYS.DEVICE_NAME) || 'Guard Terminal',
       gate: localStorage.getItem(STORAGE_KEYS.GATE) || 'Main Gate',
       phone: localStorage.getItem(STORAGE_KEYS.PHONE) || '',
-      fingerprintHash: localStorage.getItem(STORAGE_KEYS.FINGERPRINT_HASH) || '',
       status: localStorage.getItem(STORAGE_KEYS.STATUS) || 'PENDING_ACTIVATION',
       guardType: localStorage.getItem(STORAGE_KEYS.GUARD_TYPE) || 'MAIN_GATE',
       hostelName: localStorage.getItem(STORAGE_KEYS.HOSTEL_NAME) || '',
@@ -53,11 +53,11 @@ export const deviceManager = {
   },
 
   /**
-   * Get HTTP headers for guard requests
+   * Get HTTP headers for guard requests (always uses live hardware fingerprint)
    */
   async getAuthHeaders() {
-    const { deviceId, deviceToken, fingerprintHash } = this.getDeviceInfo();
-    const fpHash = fingerprintHash || (await getDeviceFingerprint()).fingerprintHash;
+    const { deviceId, deviceToken } = this.getDeviceInfo();
+    const fpHash = (await getDeviceFingerprint()).fingerprintHash;
 
     return {
       'x-device-id': deviceId || '',
@@ -69,21 +69,24 @@ export const deviceManager = {
   /**
    * Save successful activation payload
    */
-  saveDeviceCredentials({ device_id, device_token, device_name, gate, phone, status, fingerprint_hash, guard_type, hostel_id, hostel_name }) {
+  saveDeviceCredentials({ device_id, device_token, device_name, gate, phone, status, guard_type, hostel_id, hostel_name }) {
     localStorage.setItem(STORAGE_KEYS.DEVICE_ID, device_id);
     localStorage.setItem(STORAGE_KEYS.DEVICE_TOKEN, device_token);
     if (device_name) localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, device_name);
     if (gate) localStorage.setItem(STORAGE_KEYS.GATE, gate);
     if (phone) localStorage.setItem(STORAGE_KEYS.PHONE, phone);
     if (status) localStorage.setItem(STORAGE_KEYS.STATUS, status);
-    if (fingerprint_hash) localStorage.setItem(STORAGE_KEYS.FINGERPRINT_HASH, fingerprint_hash);
+    localStorage.removeItem('guard_fingerprint_hash');
     localStorage.setItem(STORAGE_KEYS.GUARD_TYPE, guard_type || 'MAIN_GATE');
     if (hostel_id) localStorage.setItem(STORAGE_KEYS.HOSTEL_ID, hostel_id);
+    else localStorage.removeItem(STORAGE_KEYS.HOSTEL_ID);
     if (hostel_name) localStorage.setItem(STORAGE_KEYS.HOSTEL_NAME, hostel_name);
+    else localStorage.removeItem(STORAGE_KEYS.HOSTEL_NAME);
 
     // Wipe old caches on activation
     localStorage.removeItem('hostel_guard_last_sync_at');
     localStorage.removeItem('guard_last_sync_at');
+    localStorage.removeItem('hostel_guard_last_hostel_id');
     guardDb.hostel_outpasses.clear().catch(() => {});
     guardDb.outpasses.clear().catch(() => {});
   },
@@ -93,17 +96,21 @@ export const deviceManager = {
    */
   clearDeviceBinding() {
     Object.values(STORAGE_KEYS).forEach(key => localStorage.removeItem(key));
+    localStorage.removeItem('guard_fingerprint_hash');
     localStorage.removeItem('hostel_guard_last_sync_at');
     localStorage.removeItem('guard_last_sync_at');
+    localStorage.removeItem('hostel_guard_last_hostel_id');
     guardDb.hostel_outpasses.clear().catch(() => {});
     guardDb.outpasses.clear().catch(() => {});
+    guardDb.action_logs.clear().catch(() => {});
+    guardDb.hostel_action_logs.clear().catch(() => {});
   },
 
   /**
    * Activate device with Phone + Activation Code
    */
   async activateDevice(phone, activationCode) {
-    const fp = await getDeviceFingerprint();
+    const fp = await getDeviceFingerprint(true);
 
     const response = await fetch(`${BASE_URL}/api/guard/device/activate`, {
       method: 'POST',
@@ -130,7 +137,6 @@ export const deviceManager = {
       gate: payload.gate,
       phone: payload.phone,
       status: payload.status || 'ACTIVE',
-      fingerprint_hash: fp.fingerprintHash,
       guard_type: payload.guard_type || 'MAIN_GATE',
       hostel_id: payload.hostel_id || null,
       hostel_name: payload.hostel_name || null
@@ -140,16 +146,16 @@ export const deviceManager = {
   },
 
   /**
-   * Verify device status with server
+   * Verify device status with server using live hardware fingerprint
    */
   async verifyWithServer() {
-    const { deviceId, deviceToken, fingerprintHash: savedFpHash, hostelId: prevHostelId, guardType: prevGuardType } = this.getDeviceInfo();
+    const { deviceId, deviceToken, hostelId: prevHostelId, guardType: prevGuardType } = this.getDeviceInfo();
     if (!deviceId || !deviceToken) {
       return { isValid: false, reason: 'NO_CREDENTIALS', message: 'Terminal is not activated' };
     }
 
     const fp = await getDeviceFingerprint();
-    const fpHashToSend = savedFpHash || fp.fingerprintHash;
+    const fpHashToSend = fp.fingerprintHash;
 
     try {
       const response = await fetch(`${BASE_URL}/api/guard/device/verify`, {
@@ -166,8 +172,10 @@ export const deviceManager = {
       const payload = data.data || data;
 
       if (payload.isValid) {
+        const nextHostelId = payload.hostel_id || '';
+        const nextGuardType = payload.guard_type || 'MAIN_GATE';
         // If assigned hostel or guard type changed on the server, clear local cache for fresh sync
-        if (payload.hostel_id !== prevHostelId || payload.guard_type !== prevGuardType) {
+        if (nextHostelId !== (prevHostelId || '') || nextGuardType !== (prevGuardType || 'MAIN_GATE')) {
           localStorage.removeItem('hostel_guard_last_sync_at');
           localStorage.removeItem('guard_last_sync_at');
           guardDb.hostel_outpasses.clear().catch(() => {});
@@ -177,9 +185,11 @@ export const deviceManager = {
         if (payload.device_name) localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, payload.device_name);
         if (payload.gate) localStorage.setItem(STORAGE_KEYS.GATE, payload.gate);
         localStorage.setItem(STORAGE_KEYS.STATUS, payload.status || 'ACTIVE');
-        if (payload.guard_type) localStorage.setItem(STORAGE_KEYS.GUARD_TYPE, payload.guard_type);
+        localStorage.setItem(STORAGE_KEYS.GUARD_TYPE, nextGuardType);
         if (payload.hostel_id) localStorage.setItem(STORAGE_KEYS.HOSTEL_ID, payload.hostel_id);
+        else localStorage.removeItem(STORAGE_KEYS.HOSTEL_ID);
         if (payload.hostel_name) localStorage.setItem(STORAGE_KEYS.HOSTEL_NAME, payload.hostel_name);
+        else localStorage.removeItem(STORAGE_KEYS.HOSTEL_NAME);
       }
 
       return payload;

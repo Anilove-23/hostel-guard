@@ -15,18 +15,29 @@ export default function DeviceGatekeeper({ children }) {
   const [activating, setActivating] = useState(false);
 
   useEffect(() => {
-    // If configured locally, verify with backend in background
-    if (deviceManager.isDeviceConfigured()) {
+    const CRITICAL_REASONS = new Set([
+      'DEVICE_REVOKED',
+      'PENDING_ACTIVATION',
+      'TOKEN_MISMATCH',
+      'DEVICE_NOT_FOUND',
+      'FINGERPRINT_MISMATCH',
+      'NO_CREDENTIALS',
+    ]);
+
+    const runVerification = () => {
+      if (!deviceManager.isDeviceConfigured()) return;
       setIsVerifying(true);
       deviceManager.verifyWithServer().then(res => {
         setServerStatus(res);
         if (res && res.isValid) {
           setDeviceBound(true);
-        } else if (res && (res.reason === 'DEVICE_REVOKED' || res.reason === 'TOKEN_MISMATCH' || res.reason === 'DEVICE_NOT_FOUND')) {
+        } else if (res && CRITICAL_REASONS.has(res.reason)) {
+          if (['PENDING_ACTIVATION', 'TOKEN_MISMATCH', 'DEVICE_NOT_FOUND'].includes(res.reason)) {
+            deviceManager.clearDeviceBinding();
+          }
           setDeviceBound(false);
           if (res.message) setErrorMessage(res.message);
         } else {
-          // If offline or network issue, maintain device binding
           setDeviceBound(deviceManager.isDeviceConfigured());
         }
       }).catch(err => {
@@ -35,13 +46,16 @@ export default function DeviceGatekeeper({ children }) {
       }).finally(() => {
         setIsVerifying(false);
       });
-    }
+    };
+
+    runVerification();
 
     const handleAuthError = (event) => {
       const reason = event.detail?.reason || '';
-      const isCriticalRevocation = reason === 'DEVICE_REVOKED' || reason === 'TOKEN_MISMATCH' || reason === 'DEVICE_NOT_FOUND';
-
-      if (isCriticalRevocation) {
+      if (CRITICAL_REASONS.has(reason)) {
+        if (['PENDING_ACTIVATION', 'TOKEN_MISMATCH', 'DEVICE_NOT_FOUND'].includes(reason)) {
+          deviceManager.clearDeviceBinding();
+        }
         if (event.detail?.message) {
           setErrorMessage(event.detail.message);
         }
@@ -51,7 +65,11 @@ export default function DeviceGatekeeper({ children }) {
     };
 
     window.addEventListener('guard-device-auth-error', handleAuthError);
-    return () => window.removeEventListener('guard-device-auth-error', handleAuthError);
+    window.addEventListener('online', runVerification);
+    return () => {
+      window.removeEventListener('guard-device-auth-error', handleAuthError);
+      window.removeEventListener('online', runVerification);
+    };
   }, []);
 
   async function handleActivation(e) {

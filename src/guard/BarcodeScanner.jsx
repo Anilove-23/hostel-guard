@@ -25,7 +25,14 @@ export default function BarcodeScanner() {
 
   // Main scan execution function
   const processScan = async (outpassId) => {
-    const cleanId = String(outpassId || "").trim();
+    let targetKey = String(outpassId || "").trim();
+    try {
+      if (targetKey.startsWith("{") && targetKey.endsWith("}")) {
+        const parsed = JSON.parse(targetKey);
+        targetKey = parsed.outpassId || parsed.id || parsed.rollNo || parsed.roll_no || targetKey;
+      }
+    } catch (_) {}
+    const cleanId = String(targetKey).replace(/^OP-/i, "").trim();
     if (!cleanId || isProcessing) return;
 
     // Debounce duplicate scans within 3 seconds

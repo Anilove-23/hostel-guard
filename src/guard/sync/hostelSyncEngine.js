@@ -11,9 +11,11 @@ import {
   replaceHostelOutpassCache,
   upsertHostelOutpassCache,
   getPendingHostelLogs,
+  getUnresolvedHostelLogCount,
   markHostelLogsSyncing,
   markHostelLogsSynced,
   markHostelLogFailed,
+  markHostelLogRejected,
 } from '../db/queries.js';
 
 const SYNC_INTERVAL_MS = 30_000;
@@ -30,21 +32,22 @@ export async function pullHostelOutpasses() {
   if (!navigator.onLine) return;
   try {
     const lastSync = localStorage.getItem(LAST_HOSTEL_SYNC_KEY);
-    const url = lastSync
-      ? `/api/guard/hostel-monitor?updated_since=${encodeURIComponent(lastSync)}`
+    const url = lastSync && /^\d+$/.test(lastSync)
+      ? `/api/guard/hostel-monitor?cursor=${encodeURIComponent(lastSync)}`
       : '/api/guard/hostel-monitor';
 
     const result = await apiFetch(url);
 
-    const isDelta = Boolean(result?.data?.delta || result?.delta);
-    const serverTime = result?.data?.server_time || result?.server_time || new Date().toISOString();
+    const payload = result?.data || result;
+    const isDelta = Boolean(payload?.delta);
+    const syncCursor = payload?.sync_cursor;
 
     const rawList = Array.isArray(result)
       ? result
-      : Array.isArray(result?.data)
-      ? result.data
-      : Array.isArray(result?.data?.outpasses)
-      ? result.data.outpasses
+      : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.outpasses)
+      ? payload.outpasses
       : Array.isArray(result?.outpasses)
       ? result.outpasses
       : [];
@@ -56,10 +59,27 @@ export async function pullHostelOutpasses() {
         (o) => o.outp_status === 'Approved' && (o.is_active === true || o.is_active === 'true' || o.is_active === 1)
       );
       await replaceHostelOutpassCache(activeApproved);
+      let nextPage = payload?.next_page;
+      let hasMore = payload?.has_more;
+      while (hasMore) {
+        if (!nextPage) throw new Error('Incomplete hostel snapshot');
+        const pageResult = await apiFetch(`/api/guard/hostel-monitor?page_after=${encodeURIComponent(nextPage)}&snapshot_cursor=${encodeURIComponent(syncCursor)}`);
+        const pagePayload = pageResult?.data || pageResult;
+        const pageRows = pagePayload?.data;
+        if (!Array.isArray(pageRows) || pageRows.length === 0) throw new Error('Incomplete hostel snapshot');
+        await upsertHostelOutpassCache(pageRows);
+        if (pagePayload.has_more && (!pagePayload.next_page || pagePayload.next_page <= nextPage)) throw new Error('Hostel snapshot cursor did not advance');
+        nextPage = pagePayload.next_page;
+        hasMore = pagePayload.has_more;
+      }
     }
 
-    localStorage.setItem(LAST_HOSTEL_SYNC_KEY, serverTime);
+    if (!/^\d+$/.test(String(syncCursor))) throw new Error('Server sync cursor missing');
+    localStorage.setItem(LAST_HOSTEL_SYNC_KEY, String(syncCursor));
     _onHostelOutpassesUpdated?.();
+    if (isDelta && payload?.has_more && String(syncCursor) !== lastSync) {
+      await pullHostelOutpasses();
+    }
   } catch (err) {
     console.warn('[HostelSyncEngine] pullHostelOutpasses failed:', err.message);
   }
@@ -90,14 +110,21 @@ export async function flushHostelOfflineQueue() {
       });
 
       const responseData = response?.data || response;
-      const syncedIds = responseData?.synced_ids || chunkIds;
-      const failedIds = responseData?.failed_ids || [];
+      if (!Array.isArray(responseData?.synced_ids) || !Array.isArray(responseData?.failed_ids)) {
+        throw new Error('Invalid sync response');
+      }
+      const syncedIds = responseData.synced_ids.filter(id => chunkIds.includes(id));
+      const failedIds = responseData.failed_ids.filter(id => chunkIds.includes(id));
+      const conflictReasons = new Map((responseData.conflicts || []).map(conflict => [conflict.id, conflict.reason]));
 
       if (syncedIds.length > 0) {
         await markHostelLogsSynced(syncedIds);
       }
       if (failedIds.length > 0) {
-        for (const id of failedIds) await markHostelLogFailed(id);
+        for (const id of failedIds) await markHostelLogRejected(id, conflictReasons.get(id) || 'SERVER_REJECTED');
+      }
+      for (const id of chunkIds.filter(id => !syncedIds.includes(id) && !failedIds.includes(id))) {
+        await markHostelLogFailed(id, 'MISSING_SERVER_ACK');
       }
     }
   } catch (err) {
@@ -111,17 +138,24 @@ export async function flushHostelOfflineQueue() {
 
 // ─── Flush then Pull ───────────────────────────────────────
 
-export async function hostelFlushThenPull() {
+async function hostelFlushThenPullUnlocked() {
   await flushHostelOfflineQueue();
 
-  const remaining = await getPendingHostelLogs();
-  if (remaining.length > 0) {
-    console.warn(`[HostelSyncEngine] ${remaining.length} log(s) still unsynced — skipping pull.`);
+  const remaining = await getUnresolvedHostelLogCount();
+  if (remaining > 0) {
+    console.warn(`[HostelSyncEngine] ${remaining} log(s) still unsynced — skipping pull.`);
     _onHostelOutpassesUpdated?.();
     return;
   }
 
   await pullHostelOutpasses();
+}
+
+export async function hostelFlushThenPull() {
+  if (navigator.locks?.request) {
+    return navigator.locks.request('hostel-gate-sync', hostelFlushThenPullUnlocked);
+  }
+  return hostelFlushThenPullUnlocked();
 }
 
 // ─── Init / Teardown ───────────────────────────────────────

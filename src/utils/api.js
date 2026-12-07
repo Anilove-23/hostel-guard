@@ -1,3 +1,5 @@
+import { getDeviceFingerprint } from "./fingerprint.js";
+
 const isRenderHost = typeof window !== "undefined" && window.location.hostname.includes("onrender.com");
 const DEFAULT_URL = isRenderHost ? "https://hostel-backend-cveq.onrender.com" : "http://localhost:4000";
 const BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_URL).replace(/\/$/, "");
@@ -6,13 +8,13 @@ export async function apiFetch(
   endpoint,
   options = {}
 ) {
-  const token = localStorage.getItem("token");
   const role = localStorage.getItem("role");
 
-  // Retrieve Guard Device credentials
+  // Retrieve Guard Device credentials and live hardware fingerprint
   const deviceId = localStorage.getItem("guard_device_id") || "";
   const deviceToken = localStorage.getItem("guard_device_token") || "";
-  const fingerprintHash = localStorage.getItem("guard_fingerprint_hash") || "";
+  const fp = await getDeviceFingerprint();
+  const fingerprintHash = fp?.fingerprintHash || "";
 
   const response = await fetch(
     `${BASE_URL}${endpoint}`,
@@ -46,15 +48,25 @@ export async function apiFetch(
     err.data = data;
     err.status = response.status;
 
-    // Dispatch global event only if device is specifically revoked or session token is invalid
+    // Dispatch global event if device is revoked, reset, mismatched, or invalid
     const errReason = data?.reason || "";
     const errMsg = (data.message || data.error || "").toLowerCase();
-    const isDeviceRevokedOrInvalid =
-      (response.status === 403 && (errReason === "DEVICE_REVOKED" || errMsg.includes("deactivated/revoked") || errMsg.includes("disabled by the chief warden"))) ||
-      (response.status === 401 && (errReason === "TOKEN_MISMATCH" || errReason === "DEVICE_NOT_FOUND" || errMsg.includes("invalid device session") || errMsg.includes("unrecognized device")));
+    let derivedReason = errReason;
+    if (!derivedReason) {
+      if (errMsg.includes("deactivated/revoked") || errMsg.includes("disabled by the chief warden")) derivedReason = "DEVICE_REVOKED";
+      else if (errMsg.includes("not yet activated") || errMsg.includes("complete activation")) derivedReason = "PENDING_ACTIVATION";
+      else if (errMsg.includes("fingerprint does not match")) derivedReason = "FINGERPRINT_MISMATCH";
+      else if (errMsg.includes("invalid device session")) derivedReason = "TOKEN_MISMATCH";
+      else if (errMsg.includes("unrecognized device")) derivedReason = "DEVICE_NOT_FOUND";
+      else if (errMsg.includes("device credentials missing")) derivedReason = "NO_CREDENTIALS";
+    }
 
-    if (isDeviceRevokedOrInvalid) {
-      window.dispatchEvent(new CustomEvent("guard-device-auth-error", { detail: data }));
+    const isDeviceAuthFailure =
+      [401, 403].includes(response.status) &&
+      ["DEVICE_REVOKED", "PENDING_ACTIVATION", "TOKEN_MISMATCH", "DEVICE_NOT_FOUND", "FINGERPRINT_MISMATCH", "NO_CREDENTIALS"].includes(derivedReason);
+
+    if (isDeviceAuthFailure) {
+      window.dispatchEvent(new CustomEvent("guard-device-auth-error", { detail: { ...data, reason: derivedReason } }));
     }
 
     throw err;
